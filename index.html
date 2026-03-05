@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<title>Port Congestion</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;600&family=Bebas+Neue&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:      #04060d;
+  --surf:    #080b14;
+  --surf2:   #0c1020;
+  --bdr:     #131828;
+  --bdr2:    #1e2540;
+  --text:    #8090b0;
+  --bright:  #c8d8f0;
+  --dim:     #303860;
+  --green:   #00e5a0;
+  --amber:   #ffaa30;
+  --red:     #ff3355;
+  --blue:    #3399ff;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bot: env(safe-area-inset-bottom, 0px);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html { background: var(--bg); }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'IBM Plex Mono', monospace; font-size: 13px;
+  min-height: 100dvh; overflow-x: hidden;
+  padding-top: var(--safe-top);
+  padding-bottom: calc(var(--safe-bot) + 80px); /* room for FAB */
+}
+
+@keyframes fadeUp  { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
+@keyframes blink   { 0%,100%{opacity:1} 50%{opacity:.2} }
+@keyframes pulse   { 0%,100%{transform:translate(-50%,-50%) scale(1);opacity:.6} 100%{transform:translate(-50%,-50%) scale(2.8);opacity:0} }
+@keyframes spin    { to{transform:rotate(360deg)} }
+@keyframes fillBar { from{width:0} }
+@keyframes slideUp { from{transform:translateY(100%);opacity:0} to{transform:translateY(0);opacity:1} }
+
+/* ── HEADER ── */
+header {
+  position: sticky; top: 0; z-index: 50;
+  padding: 12px 16px 10px;
+  background: #060912f0;
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--bdr);
+  display: flex; align-items: center; justify-content: space-between;
+}
+header h1 {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 22px; letter-spacing: 3px; color: #fff; line-height: 1;
+}
+.hdr-sub { font-size: 9px; color: var(--dim); letter-spacing: 2px; margin-top: 2px; }
+.status-pill {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 10px; letter-spacing: 1px;
+  padding: 5px 10px; border-radius: 20px;
+  border: 1px solid var(--bdr2); color: var(--dim);
+}
+.status-pill.active { border-color: var(--green); color: var(--green); background: #001a0e; }
+.sdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.status-pill.active .sdot { animation: blink 1.2s infinite; }
+
+/* ── FAB SCAN BUTTON ── */
+#fab {
+  position: fixed;
+  bottom: calc(var(--safe-bot) + 20px);
+  left: 50%; transform: translateX(-50%);
+  z-index: 60;
+  background: var(--green); color: #04060d;
+  border: none; border-radius: 28px;
+  padding: 14px 32px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px; font-weight: 600; letter-spacing: 2px;
+  box-shadow: 0 4px 24px #00e5a044;
+  cursor: pointer; transition: all .2s;
+  white-space: nowrap;
+}
+#fab:disabled { background: var(--bdr2); color: var(--dim); box-shadow: none; }
+#fab:active   { transform: translateX(-50%) scale(0.97); }
+
+/* ── MAIN ── */
+main { padding: 14px 14px 0; display: flex; flex-direction: column; gap: 14px; }
+
+/* ── API KEY OVERLAY ── */
+#key-overlay {
+  position: fixed; inset: 0; z-index: 200;
+  background: #04060df2;
+  display: flex; align-items: flex-end;
+  padding-bottom: var(--safe-bot);
+}
+.key-sheet {
+  width: 100%;
+  background: var(--surf);
+  border-top: 1px solid var(--bdr2);
+  border-radius: 20px 20px 0 0;
+  padding: 24px 20px 28px;
+  animation: slideUp .35s ease;
+}
+.sheet-handle {
+  width: 36px; height: 4px; border-radius: 2px;
+  background: var(--bdr2); margin: 0 auto 20px;
+}
+.key-sheet h2 {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 26px; color: #fff; letter-spacing: 3px; margin-bottom: 6px;
+}
+.key-sheet p { font-size: 11px; color: var(--dim); line-height: 1.7; margin-bottom: 18px; }
+.key-inp {
+  width: 100%; background: var(--bg);
+  border: 1px solid var(--bdr2); border-radius: 10px;
+  padding: 13px 14px; font-family: 'IBM Plex Mono', monospace;
+  font-size: 14px; color: var(--bright); outline: none;
+  margin-bottom: 10px;
+  -webkit-appearance: none;
+}
+.key-inp:focus { border-color: var(--green); }
+.key-btns { display: flex; gap: 10px; }
+.key-go {
+  flex: 2; background: var(--green); color: #04060d;
+  border: none; border-radius: 10px; padding: 14px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px; font-weight: 600; letter-spacing: 2px;
+  cursor: pointer;
+}
+.key-demo {
+  flex: 1; background: transparent; color: var(--amber);
+  border: 1px solid #ffaa3044; border-radius: 10px; padding: 14px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px; letter-spacing: 1px; cursor: pointer;
+}
+.key-err  { font-size: 11px; color: var(--red); margin-top: 8px; display: none; }
+.key-hint { font-size: 10px; color: var(--dim); margin-top: 12px; line-height: 1.7; }
+.key-hint a { color: #445566; }
+
+/* ── SCAN PROGRESS ── */
+#scan-panel {
+  display: none;
+  background: var(--surf); border: 1px solid var(--bdr2);
+  border-radius: 12px; padding: 16px;
+  animation: fadeUp .3s ease;
+}
+.scan-hdr {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 10px; letter-spacing: 2px; color: var(--green); margin-bottom: 12px;
+}
+.spinner { width: 12px; height: 12px; border: 2px solid #001a0e; border-top-color: var(--green); border-radius: 50%; animation: spin .8s linear infinite; flex-shrink: 0; }
+.prog-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+@media(min-width:500px){ .prog-grid{ grid-template-columns: repeat(3,1fr); } }
+.prog-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; background: var(--surf2);
+  border-radius: 6px; border: 1px solid var(--bdr);
+}
+.prog-name { font-size: 9px; color: var(--bright); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prog-cnt  { font-size: 9px; color: var(--dim); width: 22px; text-align: right; flex-shrink: 0; }
+.prog-bar-bg { width: 30px; height: 3px; background: var(--bdr); border-radius: 2px; flex-shrink: 0; }
+.prog-bar-fg { height: 100%; background: var(--green); border-radius: 2px; transition: width .5s; width: 0; }
+
+/* ── WORLD MAP ── */
+.map-card {
+  background: var(--surf); border: 1px solid var(--bdr);
+  border-radius: 12px; overflow: hidden;
+}
+.card-hdr {
+  padding: 10px 14px; border-bottom: 1px solid var(--bdr);
+  font-size: 9px; letter-spacing: 2px; color: var(--dim);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.map-legend { display: flex; gap: 10px; font-size: 9px; }
+.map-legend span { display: flex; align-items: center; gap: 4px; }
+.leg-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+
+#map-wrap { position: relative; width: 100%; padding-bottom: 50%; }
+#world-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+
+/* Port markers */
+.pm {
+  position: absolute; transform: translate(-50%,-50%);
+  cursor: pointer; z-index: 5;
+  /* larger touch target */
+  padding: 8px; margin: -8px;
+}
+.pm-ring {
+  position: absolute; top: 50%; left: 50%;
+  border-radius: 50%; border: 1px solid currentColor;
+  pointer-events: none;
+  animation: pulse 2.5s ease-out infinite;
+}
+.pm-dot { border-radius: 50%; position: relative; z-index: 2; transition: all .4s ease; }
+
+/* Tap tooltip (shown on tap, not hover) */
+.pm-tip {
+  position: absolute; bottom: calc(100% + 4px); left: 50%;
+  transform: translateX(-50%);
+  background: #0a0e1af0; border: 1px solid var(--bdr2);
+  border-radius: 8px; padding: 8px 12px;
+  white-space: nowrap; pointer-events: none;
+  opacity: 0; transition: opacity .15s;
+  z-index: 30; min-width: 140px;
+  box-shadow: 0 4px 16px #00000060;
+}
+.pm-tip.visible { opacity: 1; }
+.pm-tip .tip-name  { color: var(--bright); font-size: 11px; font-weight: 600; margin-bottom: 3px; }
+.pm-tip .tip-score { font-family: 'Bebas Neue', sans-serif; font-size: 20px; letter-spacing: 1px; }
+.pm-tip .tip-stats { font-size: 10px; color: var(--dim); margin-top: 3px; line-height: 1.6; }
+
+/* ── SUMMARY CARDS ── */
+.sum-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sum-card {
+  background: var(--surf); border: 1px solid var(--bdr);
+  border-radius: 12px; padding: 14px 16px;
+  animation: fadeUp .5s ease both;
+}
+.sum-lbl { font-size: 9px; letter-spacing: 2px; color: var(--dim); margin-bottom: 8px; }
+.sum-val { font-family: 'Bebas Neue', sans-serif; font-size: 34px; color: var(--bright); line-height: 1; }
+.sum-sub { font-size: 10px; color: var(--dim); margin-top: 4px; }
+
+/* ── RANK LIST ── */
+.panel {
+  background: var(--surf); border: 1px solid var(--bdr);
+  border-radius: 12px; overflow: hidden;
+  animation: fadeUp .5s ease both;
+}
+.rank-row {
+  display: grid; grid-template-columns: 26px 1fr 60px 52px;
+  align-items: center; gap: 8px;
+  padding: 10px 14px; border-bottom: 1px solid #0a0c14;
+  transition: background .15s;
+}
+.rank-row:last-child { border-bottom: none; }
+.rank-row:active { background: #0c0e18; }
+.rank-n       { font-size: 10px; color: var(--dim); text-align: center; }
+.rank-name    { font-size: 12px; color: var(--bright); }
+.rank-country { font-size: 9px; color: var(--dim); margin-top: 2px; }
+.rank-bar-bg  { height: 4px; background: var(--bdr); border-radius: 2px; }
+.rank-bar-fg  { height: 100%; border-radius: 2px; animation: fillBar .8s ease both; }
+.rank-score   { font-family: 'Bebas Neue', sans-serif; font-size: 14px; text-align: right; }
+
+/* ── LOG ── */
+.log-wrap { padding: 8px 0; max-height: 160px; overflow-y: auto; }
+.log-row  { display: flex; gap: 10px; padding: 4px 14px; border-bottom: 1px solid #08090f; }
+.log-row:last-child { border-bottom: none; }
+.log-t { color: var(--dim); flex-shrink: 0; font-size: 10px; padding-top: 1px; }
+.log-m { font-size: 10px; color: #445566; line-height: 1.5; }
+
+/* ── EMPTY STATE ── */
+.empty { text-align: center; padding: 40px 20px; color: var(--dim); }
+.empty .ei { font-size: 40px; opacity: .3; margin-bottom: 12px; }
+.empty p   { font-size: 11px; line-height: 1.8; }
+
+/* scan line */
+#scan-line {
+  position: absolute; top: 0; bottom: 0; width: 2px;
+  background: linear-gradient(180deg,transparent,var(--green) 50%,transparent);
+  opacity: 0; pointer-events: none; transition: opacity .3s;
+}
+</style>
+</head>
+<body>
+
+<!-- API KEY BOTTOM SHEET -->
+<div id="key-overlay">
+  <div class="key-sheet">
+    <div class="sheet-handle"></div>
+    <h2>PORT CONGESTION</h2>
+    <p>Live AIS data · Top 20 container ports · Single WebSocket · ~5 min scan</p>
+    <input type="password" class="key-inp" id="key-inp"
+           placeholder="aisstream.io API key …"
+           autocomplete="off" autocorrect="off" spellcheck="false"/>
+    <div class="key-err" id="key-err"></div>
+    <div class="key-btns">
+      <button class="key-go"   id="key-go">CONNECT</button>
+      <button class="key-demo" id="key-demo">DEMO</button>
+    </div>
+    <div class="key-hint">
+      Free key: <a href="https://aisstream.io" target="_blank">aisstream.io</a>
+      · GitHub login · No credit card<br>
+      1 WebSocket · all ports simultaneously · auto-disconnect
+    </div>
+  </div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div>
+    <h1>PORT CONGESTION</h1>
+    <div class="hdr-sub">TOP 20 PORTS · AIS LIVE</div>
+  </div>
+  <div class="status-pill" id="status-pill">
+    <div class="sdot"></div>
+    <span id="status-txt">IDLE</span>
+  </div>
+</header>
+
+<!-- FAB -->
+<button id="fab">⟳ SCAN ALL PORTS</button>
+
+<main>
+
+  <!-- SCAN PROGRESS -->
+  <div id="scan-panel">
+    <div class="scan-hdr">
+      <div class="spinner"></div>
+      <span id="scan-txt">SCANNING · 0 / 20</span>
+      <span style="margin-left:auto;font-size:10px;color:var(--dim)" id="scan-timer"></span>
+    </div>
+    <div class="prog-grid" id="prog-grid"></div>
+  </div>
+
+  <!-- WORLD MAP -->
+  <div class="map-card">
+    <div class="card-hdr">
+      <span>WORLD MAP</span>
+      <div class="map-legend">
+        <span><div class="leg-dot" style="background:var(--green)"></div>LOW</span>
+        <span><div class="leg-dot" style="background:var(--amber)"></div>MOD</span>
+        <span><div class="leg-dot" style="background:var(--red)"></div>HIGH</span>
+      </div>
+    </div>
+    <div id="map-wrap">
+      <svg id="world-svg" viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg">
+        <rect width="1000" height="500" fill="#060912"/>
+        <g stroke="#0d1020" stroke-width="1">
+          <line x1="0" y1="125" x2="1000" y2="125"/>
+          <line x1="0" y1="250" x2="1000" y2="250"/>
+          <line x1="0" y1="375" x2="1000" y2="375"/>
+        </g>
+        <line x1="0" y1="250" x2="1000" y2="250" stroke="#131828" stroke-width="1" stroke-dasharray="4,8"/>
+        <!-- North America -->
+        <path d="M75,65 L195,60 L225,85 L215,140 L175,170 L155,210 L135,245 L115,255 L95,230 L85,185 L65,145 L55,105 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Central America -->
+        <path d="M135,245 L155,240 L165,260 L155,275 L140,270 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- South America -->
+        <path d="M145,270 L200,260 L215,285 L225,325 L215,380 L195,425 L175,435 L158,415 L145,370 L138,315 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Greenland -->
+        <path d="M195,20 L240,15 L255,35 L245,55 L220,58 L200,45 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- UK/Ireland -->
+        <path d="M438,72 L450,68 L458,80 L452,90 L440,85 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Europe -->
+        <path d="M450,65 L530,58 L550,75 L545,110 L520,120 L495,115 L468,105 L455,90 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Scandinavia -->
+        <path d="M480,40 L520,35 L530,58 L510,65 L488,60 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Iberian Peninsula -->
+        <path d="M438,90 L468,85 L472,105 L455,118 L438,110 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Africa -->
+        <path d="M452,128 L525,122 L548,148 L558,192 L545,255 L522,308 L500,350 L478,368 L456,348 L444,305 L435,242 L430,180 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Middle East / Arabian Peninsula -->
+        <path d="M525,128 L588,122 L608,148 L598,178 L565,182 L532,170 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Indian subcontinent -->
+        <path d="M615,148 L665,142 L672,168 L660,205 L635,220 L615,200 L608,172 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Russia/Central Asia -->
+        <path d="M538,28 L820,22 L848,48 L840,90 L800,105 L750,98 L700,88 L650,78 L600,68 L555,58 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- China -->
+        <path d="M718,78 L808,72 L835,95 L828,132 L798,145 L762,138 L730,125 L715,105 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- SE Asia mainland -->
+        <path d="M695,138 L728,132 L738,155 L728,178 L705,188 L688,170 L682,152 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Malay Peninsula -->
+        <path d="M712,188 L728,182 L732,205 L722,218 L710,210 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Sumatra -->
+        <path d="M695,210 L738,198 L748,215 L735,228 L700,225 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Java -->
+        <path d="M728,228 L775,222 L782,232 L768,240 L730,238 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Borneo -->
+        <path d="M748,195 L790,188 L800,208 L792,228 L762,232 L745,215 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Japan -->
+        <path d="M840,78 L865,72 L872,88 L860,102 L845,98 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Korean Peninsula -->
+        <path d="M808,98 L828,92 L832,112 L818,120 L805,112 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Taiwan -->
+        <path d="M795,118 L806,115 L808,128 L798,130 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Sri Lanka -->
+        <path d="M648,208 L656,204 L660,215 L652,218 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Australia -->
+        <path d="M728,288 L835,282 L872,302 L880,342 L858,385 L818,398 L775,392 L735,365 L715,328 L715,298 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- New Zealand -->
+        <path d="M888,368 L898,355 L906,368 L900,382 L888,378 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Madagascar -->
+        <path d="M545,288 L558,278 L568,295 L562,318 L548,315 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+        <!-- Philippines -->
+        <path d="M808,148 L825,142 L830,162 L818,170 L805,162 Z" fill="#0e1322" stroke="#1a2035" stroke-width="1"/>
+      </svg>
+      <div id="port-markers"></div>
+      <div id="scan-line"></div>
+    </div>
+  </div>
+
+  <!-- SUMMARY -->
+  <div class="sum-row">
+    <div class="sum-card" style="animation-delay:.0s">
+      <div class="sum-lbl">PORTS SCANNED</div>
+      <div class="sum-val" id="s-scanned">—</div>
+    </div>
+    <div class="sum-card" style="animation-delay:.06s">
+      <div class="sum-lbl">AVG CONGESTION</div>
+      <div class="sum-val" id="s-avg" style="color:var(--amber)">—</div>
+    </div>
+    <div class="sum-card" style="animation-delay:.12s">
+      <div class="sum-lbl">HIGH ALERT</div>
+      <div class="sum-val" id="s-high" style="color:var(--red)">—</div>
+      <div class="sum-sub">ports ≥ 60%</div>
+    </div>
+    <div class="sum-card" style="animation-delay:.18s">
+      <div class="sum-lbl">TOTAL VESSELS</div>
+      <div class="sum-val" id="s-vessels" style="color:var(--blue)">—</div>
+    </div>
+  </div>
+
+  <!-- RANKING -->
+  <div class="panel" style="animation-delay:.1s">
+    <div class="card-hdr">
+      <span>ALL PORTS RANKED</span>
+      <span id="rank-updated" style="color:var(--dim)"></span>
+    </div>
+    <div id="rank-list">
+      <div class="empty">
+        <div class="ei">⚓</div>
+        <p>Tap SCAN ALL PORTS<br>to load live congestion data</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOG -->
+  <div class="panel" style="animation-delay:.15s">
+    <div class="card-hdr"><span>SCAN LOG</span></div>
+    <div class="log-wrap" id="log-wrap"></div>
+  </div>
+
+</main>
+
+<script>
+// ══════════════════════════════════════════════════════════
+// PORT DATABASE
+// ══════════════════════════════════════════════════════════
+const PORTS = [
+  { id:'shanghai',       name:'Shanghai',        country:'CN', code:'CNSHA', mapX:79.8, mapY:25.5, bbox:[[30.5,120.8],[31.8,122.5]] },
+  { id:'singapore',      name:'Singapore',       country:'SG', code:'SGSIN', mapX:72.2, mapY:44.5, bbox:[[1.1,103.5],[1.5,104.1]] },
+  { id:'ningbo',         name:'Ningbo',          country:'CN', code:'CNNGB', mapX:79.0, mapY:26.8, bbox:[[29.6,121.3],[30.2,122.3]] },
+  { id:'qingdao',        name:'Qingdao',         country:'CN', code:'CNTAO', mapX:77.5, mapY:23.0, bbox:[[35.8,119.9],[36.4,120.7]] },
+  { id:'guangzhou',      name:'Guangzhou',       country:'CN', code:'CNGZH', mapX:76.2, mapY:30.2, bbox:[[22.2,113.2],[22.9,114.0]] },
+  { id:'busan',          name:'Busan',           country:'KR', code:'KRPUS', mapX:81.2, mapY:23.5, bbox:[[34.9,128.8],[35.2,129.3]] },
+  { id:'tianjin',        name:'Tianjin',         country:'CN', code:'CNTXG', mapX:77.0, mapY:20.5, bbox:[[38.8,117.5],[39.3,118.2]] },
+  { id:'hongkong',       name:'Hong Kong',       country:'HK', code:'HKHKG', mapX:76.8, mapY:29.8, bbox:[[22.1,113.8],[22.5,114.4]] },
+  { id:'rotterdam',      name:'Rotterdam',       country:'NL', code:'NLRTM', mapX:48.0, mapY:17.2, bbox:[[51.8,3.9],[52.0,4.6]] },
+  { id:'klang',          name:'Port Klang',      country:'MY', code:'MYPKG', mapX:71.4, mapY:43.5, bbox:[[2.9,101.2],[3.2,101.7]] },
+  { id:'antwerp',        name:'Antwerp',         country:'BE', code:'BEANR', mapX:48.4, mapY:16.5, bbox:[[51.1,4.1],[51.4,4.5]] },
+  { id:'xiamen',         name:'Xiamen',          country:'CN', code:'CNXMN', mapX:77.2, mapY:28.5, bbox:[[24.3,117.8],[24.7,118.3]] },
+  { id:'kaohsiung',      name:'Kaohsiung',       country:'TW', code:'TWKHH', mapX:78.5, mapY:29.2, bbox:[[22.4,120.1],[22.8,120.5]] },
+  { id:'dubai',          name:'Jebel Ali',       country:'AE', code:'AEJEA', mapX:59.0, mapY:31.0, bbox:[[24.85,54.95],[25.1,55.2]] },
+  { id:'losangeles',     name:'Los Angeles',     country:'US', code:'USLAX', mapX:13.5, mapY:27.5, bbox:[[33.5,-118.5],[33.9,-118.1]] },
+  { id:'hamburg',        name:'Hamburg',         country:'DE', code:'DEHAM', mapX:49.0, mapY:15.8, bbox:[[53.4,9.7],[53.7,10.2]] },
+  { id:'tanjungpelepas', name:'Tg. Pelepas',     country:'MY', code:'MYPGU', mapX:71.5, mapY:44.8, bbox:[[1.3,103.4],[1.5,103.6]] },
+  { id:'laem',           name:'Laem Chabang',    country:'TH', code:'THLCH', mapX:71.8, mapY:37.0, bbox:[[13.0,100.8],[13.3,101.1]] },
+  { id:'newyork',        name:'New York',        country:'US', code:'USNYC', mapX:21.2, mapY:21.5, bbox:[[40.5,-74.3],[40.9,-73.7]] },
+  { id:'colombo',        name:'Colombo',         country:'LK', code:'LKCMB', mapX:65.8, mapY:40.5, bbox:[[6.8,79.7],[6.99,80.0]] },
+];
+
+const WAIT = new Set([1,5,6]);
+
+let apiKey   = null;
+let demoMode = false;
+let portData = {};
+let scanLogs = [];
+let scanning = false;
+let openTip  = null;
+
+// ══════════════════════════════════════════════════════════
+// KEY SHEET
+// ══════════════════════════════════════════════════════════
+document.getElementById('key-go').addEventListener('click', () => {
+  const k = document.getElementById('key-inp').value.trim();
+  if (!k) { showErr('Please enter your API key.'); return; }
+  apiKey = k; demoMode = false;
+  closeSheet();
+  addLog('🔑 API key set · ready to scan');
+  initMarkers();
+});
+
+document.getElementById('key-demo').addEventListener('click', () => {
+  demoMode = true; apiKey = null;
+  closeSheet();
+  addLog('🎬 Demo mode active');
+  initMarkers();
+  runScan();
+});
+
+document.getElementById('key-inp').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('key-go').click();
+});
+
+function closeSheet() {
+  document.getElementById('key-overlay').style.display = 'none';
+}
+function showErr(m) {
+  const el = document.getElementById('key-err');
+  el.textContent = m; el.style.display = 'block';
+}
+
+// ══════════════════════════════════════════════════════════
+// MAP MARKERS
+// ══════════════════════════════════════════════════════════
+function initMarkers() {
+  const wrap = document.getElementById('port-markers');
+  wrap.innerHTML = '';
+  PORTS.forEach(p => {
+    const el = document.createElement('div');
+    el.className = 'pm';
+    el.id = `pm-${p.id}`;
+    el.style.left  = `${p.mapX}%`;
+    el.style.top   = `${p.mapY}%`;
+    el.style.color = 'var(--dim)';
+    el.innerHTML = `
+      <div class="pm-ring"  id="pmr-${p.id}" style="width:16px;height:16px;opacity:.2;margin-top:-8px;margin-left:-8px;"></div>
+      <div class="pm-dot"   id="pmd-${p.id}" style="width:5px;height:5px;background:var(--dim);"></div>
+      <div class="pm-tip"   id="pmt-${p.id}">
+        <div class="tip-name">${p.name} · ${p.code}</div>
+        <div class="tip-score" id="pts-${p.id}" style="color:var(--dim)">—</div>
+        <div class="tip-stats" id="ptt-${p.id}">No data yet</div>
+      </div>`;
+    // Tap to show/hide tooltip
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const tip = document.getElementById(`pmt-${p.id}`);
+      if (openTip && openTip !== tip) openTip.classList.remove('visible');
+      tip.classList.toggle('visible');
+      openTip = tip.classList.contains('visible') ? tip : null;
+    });
+    wrap.appendChild(el);
+  });
+  // Tap anywhere to close tooltip
+  document.addEventListener('click', () => {
+    if (openTip) { openTip.classList.remove('visible'); openTip = null; }
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+// SCAN
+// ══════════════════════════════════════════════════════════
+document.getElementById('fab').addEventListener('click', () => {
+  if (!scanning) runScan();
+});
+
+async function runScan() {
+  if (scanning) return;
+  scanning = true;
+
+  const fab = document.getElementById('fab');
+  fab.disabled = true; fab.textContent = '⟳ SCANNING…';
+  setStatus('SCANNING', true);
+
+  portData = {};
+  PORTS.forEach(p => { portData[p.id] = { total:0, waiting:0, seen: new Set() }; });
+
+  const scanPanel = document.getElementById('scan-panel');
+  scanPanel.style.display = 'block';
+  buildProgGrid();
+
+  // Scan line animation
+  const sl = document.getElementById('scan-line');
+  sl.style.opacity = '1';
+  let slp = 0;
+  const slInt = setInterval(() => {
+    slp = (slp + 0.4) % 100;
+    sl.style.left = `${slp}%`;
+  }, 40);
+
+  const SAMPLE_MS = demoMode ? 4000 : 300000; // 5 min live, 4s demo
+  const start = Date.now();
+  const timerEl = document.getElementById('scan-timer');
+  const timerInt = setInterval(() => {
+    const elapsed = ((Date.now() - start) / 1000).toFixed(0);
+    const total   = (SAMPLE_MS / 1000).toFixed(0);
+    timerEl.textContent = `${elapsed}s/${total}s`;
+  }, 1000);
+
+  addLog(`🔍 Scan started · ${PORTS.length} ports · ${SAMPLE_MS/1000}s window`);
+
+  if (demoMode) await runDemoScan(SAMPLE_MS);
+  else          await runLiveScan(SAMPLE_MS);
+
+  clearInterval(slInt); clearInterval(timerInt);
+  sl.style.opacity = '0';
+  scanPanel.style.display = 'none';
+  scanning = false;
+  fab.disabled = false; fab.textContent = '⟳ SCAN ALL PORTS';
+  setStatus('IDLE', false);
+
+  const now = new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+  addLog(`✅ Done · last scan ${now}`);
+  renderResults();
+}
+
+// ── Live via single WebSocket ─────────────────────────────
+async function runLiveScan(sampleMs) {
+  return new Promise(resolve => {
+    const ws = new WebSocket('wss://stream.aisstream.io/v0/stream');
+    const timeout = setTimeout(() => ws.close(), sampleMs);
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({
+        APIKey: apiKey,
+        BoundingBoxes: PORTS.map(p => p.bbox),
+        FilterMessageTypes: ['PositionReport'],
+      }));
+      addLog(`📡 WebSocket open · ${PORTS.length} bboxes subscribed`);
+    };
+
+    ws.onmessage = evt => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.MessageType !== 'PositionReport') return;
+        const r   = msg.Message.PositionReport;
+        const lat = r.Latitude, lon = r.Longitude;
+        const port = PORTS.find(p =>
+          lat >= p.bbox[0][0] && lat <= p.bbox[1][0] &&
+          lon >= p.bbox[0][1] && lon <= p.bbox[1][1]
+        );
+        if (!port) return;
+        const d = portData[port.id];
+        const mmsi = r.UserID;
+        if (!d.seen.has(mmsi)) {
+          d.seen.add(mmsi);
+          d.total++;
+          if (WAIT.has(r.NavigationalStatus)) d.waiting++;
+          updateProg(port.id, d.total);
+        }
+      } catch(_) {}
+    };
+
+    ws.onerror = () => { addLog('⚠ WebSocket error'); clearTimeout(timeout); resolve(); };
+    ws.onclose = () => { clearTimeout(timeout); resolve(); };
+  });
+}
+
+// ── Demo ─────────────────────────────────────────────────
+async function runDemoScan(ms) {
+  const scores = {
+    shanghai:.38,singapore:.22,ningbo:.45,qingdao:.29,guangzhou:.31,
+    busan:.19,tianjin:.52,hongkong:.27,rotterdam:.61,klang:.24,
+    antwerp:.44,xiamen:.33,kaohsiung:.21,dubai:.35,losangeles:.68,
+    hamburg:.41,tanjungpelepas:.18,laem:.28,newyork:.57,colombo:.23,
+  };
+  const step = ms / PORTS.length;
+  for (let i = 0; i < PORTS.length; i++) {
+    await new Promise(r => setTimeout(r, step));
+    const p     = PORTS[i];
+    const score = scores[p.id] || 0.3;
+    const total = Math.floor(60 + Math.random() * 120);
+    const waiting = Math.round(total * score * (0.9 + Math.random()*.2));
+    portData[p.id] = { total, waiting, seen: new Set() };
+    updateProg(p.id, total);
+    document.getElementById('scan-txt').textContent = `SCANNING · ${i+1} / ${PORTS.length}`;
+    if (i % 4 === 0) addLog(`📊 ${p.name}: ${total} vessels · ${(score*100).toFixed(0)}% congestion`);
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+// PROGRESS GRID
+// ══════════════════════════════════════════════════════════
+function buildProgGrid() {
+  document.getElementById('prog-grid').innerHTML = PORTS.map(p => `
+    <div class="prog-row">
+      <div class="prog-name">${p.name}</div>
+      <div class="prog-bar-bg"><div class="prog-bar-fg" id="pb-${p.id}"></div></div>
+      <div class="prog-cnt"  id="pc-${p.id}">0</div>
+    </div>`).join('');
+}
+function updateProg(id, cnt) {
+  const c = document.getElementById(`pc-${id}`);
+  const b = document.getElementById(`pb-${id}`);
+  if (c) c.textContent = cnt;
+  if (b) b.style.width = `${Math.min(cnt/1.5, 100)}%`;
+}
+
+// ══════════════════════════════════════════════════════════
+// RENDER RESULTS
+// ══════════════════════════════════════════════════════════
+function cColor(s) { return s>=.6?'var(--red)':s>=.35?'var(--amber)':'var(--green)'; }
+function cLabel(s) { return s>=.6?'HIGH':s>=.35?'MODERATE':'LOW'; }
+
+function renderResults() {
+  const withData = PORTS.map(p => {
+    const d = portData[p.id];
+    const score = d.total > 0 ? d.waiting / d.total : null;
+    return { ...p, total: d.total, waiting: d.waiting, score };
+  }).filter(p => p.score !== null);
+
+  const sorted = [...withData].sort((a,b) => b.score - a.score);
+
+  // Update map markers
+  withData.forEach(p => {
+    const color = cColor(p.score);
+    const size  = 5 + p.score * 12;
+    const dot   = document.getElementById(`pmd-${p.id}`);
+    const ring  = document.getElementById(`pmr-${p.id}`);
+    const score = document.getElementById(`pts-${p.id}`);
+    const stats = document.getElementById(`ptt-${p.id}`);
+    const marker= document.getElementById(`pm-${p.id}`);
+    if (!dot) return;
+    marker.style.color = color;
+    dot.style.width    = dot.style.height = `${size}px`;
+    dot.style.background = color;
+    dot.style.boxShadow  = p.score > .5 ? `0 0 6px ${color}` : 'none';
+    ring.style.width   = ring.style.height = `${size*2.8}px`;
+    ring.style.marginTop  = `${-size*1.4}px`;
+    ring.style.marginLeft = `${-size*1.4}px`;
+    ring.style.opacity = p.score > .5 ? '.5' : '.2';
+    score.textContent  = `${(p.score*100).toFixed(0)}%`;
+    score.style.color  = color;
+    stats.innerHTML    = `${p.total} vessels · ${p.waiting} waiting<br>${cLabel(p.score)}`;
+  });
+
+  // Rank list
+  document.getElementById('rank-list').innerHTML = sorted.map((p,i) => `
+    <div class="rank-row">
+      <div class="rank-n">${i+1}</div>
+      <div>
+        <div class="rank-name">${p.name}</div>
+        <div class="rank-country">${p.code} · ${p.country}</div>
+      </div>
+      <div>
+        <div class="rank-bar-bg">
+          <div class="rank-bar-fg" style="width:${(p.score*100).toFixed(0)}%;background:${cColor(p.score)};animation-delay:${i*.04}s"></div>
+        </div>
+      </div>
+      <div class="rank-score" style="color:${cColor(p.score)}">${(p.score*100).toFixed(0)}%</div>
+    </div>`).join('');
+
+  document.getElementById('rank-updated').textContent =
+    new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+
+  // Summary
+  const avg        = sorted.reduce((s,p)=>s+p.score,0) / sorted.length;
+  const highCount  = sorted.filter(p=>p.score>=.6).length;
+  const totalV     = sorted.reduce((s,p)=>s+p.total,0);
+
+  document.getElementById('s-scanned').textContent = sorted.length;
+  document.getElementById('s-avg').textContent     = `${(avg*100).toFixed(0)}%`;
+  document.getElementById('s-avg').style.color     = cColor(avg);
+  document.getElementById('s-high').textContent    = highCount;
+  document.getElementById('s-vessels').textContent = totalV.toLocaleString();
+}
+
+// ══════════════════════════════════════════════════════════
+// STATUS + LOG
+// ══════════════════════════════════════════════════════════
+function setStatus(t, active) {
+  document.getElementById('status-txt').textContent = t;
+  document.getElementById('status-pill').classList.toggle('active', active);
+}
+function addLog(msg) {
+  const t = new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  scanLogs.unshift({t,msg});
+  if (scanLogs.length > 50) scanLogs.pop();
+  document.getElementById('log-wrap').innerHTML =
+    scanLogs.slice(0,15).map(l=>`
+      <div class="log-row">
+        <div class="log-t">${l.t}</div>
+        <div class="log-m">${l.msg}</div>
+      </div>`).join('');
+}
+</script>
+</body>
+</html>
